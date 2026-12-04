@@ -23,7 +23,7 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <div class="tabs hide" id="targets"></div>
 <div id="nolink" class="card hide"><h2>Scan the code in the car first</h2><div class="dim">Open Custom Clusters on the car's centre screen, Phone tab, and scan its QR code with your phone's camera. (Or add the Showcase or Photo Dash theme: the code shows on the cluster.)</div></div>
 <div id="app" class="hide">
-<div class="tabs"><button data-t="pic" class="on">Picture</button><button data-t="clip">Video</button><button data-t="photo">Photo Dash</button></div>
+<div class="tabs"><button data-t="pic" class="on">Picture</button><button data-t="clip">Video</button></div>
 
 <div class="card" id="t-pic"><h2 id="pt">A picture for Showcase</h2>
 <input id="pf" type="file" accept="image/*"><canvas id="pc"></canvas>
@@ -37,11 +37,6 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <label>Length <span id="vlt">10</span> s</label><input id="vl" type="range" min="1" max="10" step="0.5" value="10">
 <button class="go" id="vsend">Make the clip and send it</button><button class="go rm" data-rm="clip">Remove the clip from the car</button></div>
 
-<div class="card hide" id="t-photo"><h2>A photo for Photo Dash</h2>
-<input id="hf" type="file" accept="image/*"><canvas id="hc"></canvas>
-<label>Zoom</label><input id="hz" type="range" min="1" max="4" step="0.01" value="1">
-<div class="row"><div><label>Left / right</label><input id="hx" type="range" min="-1" max="1" step="0.01" value="0"></div><div><label>Up / down</label><input id="hy" type="range" min="-1" max="1" step="0.01" value="0"></div></div>
-<button class="go" id="hsend">Send the photo</button><button class="go rm" data-rm="photo">Remove the photo from the car</button></div>
 <div class="card hide" id="devcard"><h2>For the developer</h2><p class="dim">Downloads the car's signal list (someip-interfaces.json), to find signals such as the BC stalk button. The car must be on and online.</p>
 <button class="go" id="catsend">Download the car's signal list</button></div>
 
@@ -52,8 +47,8 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 'use strict';
 // keep in step with the car: shared/relay.js and shared/showcase.js in Custom Clusters
 var RELAY = 'https://ntfy.sh', AAD = new TextEncoder().encode('cc-relay/1');
-var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster', photo: true }, hud: { pic: [320, 180], vid: [320, 180], name: 'HUD' }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen' } };
-var FPS = 12, MAXS = 10, PHOTO = 380, PART = 12 * 1024 * 1024, PIC, VID, TARGET;
+var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster' }, hud: { pic: [320, 180], vid: [320, 180], name: 'HUD' }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen' } };
+var FPS = 12, MAXS = 10, PART = 12 * 1024 * 1024, PIC, VID, TARGET;
 var $ = function (i) { return document.getElementById(i); };
 var link = null;
 function b64u(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
@@ -86,7 +81,7 @@ link = readLink();
 TARGET = link ? link.target : 'cluster'; PIC = SIZES[TARGET].pic; VID = SIZES[TARGET].vid;
 function say(t, cls) { var m = $('msg'); m.className = 'msg ' + (cls || ''); m.textContent = t; }
 function prog(v) { var p = $('prog'); if (v === null) { p.classList.add('hide'); return; } p.classList.remove('hide'); p.value = v; }
-function busy(on) { ['psend', 'vsend', 'hsend'].forEach(function (i) { $(i).disabled = on; }); Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.disabled = on; }); }
+function busy(on) { ['psend', 'vsend'].forEach(function (i) { $(i).disabled = on; }); Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.disabled = on; }); }
 function cover(cx, src, sw, sh, W, H, z, ox, oy) { var s = Math.max(W / sw, H / sh) * z, w = W / s, h = H / s, x = (sw - w) / 2 * (1 + ox), y = (sh - h) / 2 * (1 + oy); cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H); cx.drawImage(src, x, y, w, h, 0, 0, W, H); }
 
 // tabs
@@ -94,7 +89,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function
   Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (o) { o.classList.toggle('on', o === b); $('t-' + o.dataset.t).classList.toggle('hide', o !== b); });
 }; });
 
-// a still picture (Showcase's or Photo Dash's)
+// a still picture (Showcase's)
 function still(fileId, cvId, zId, xId, yId, W, H) {
   var c = $(cvId); c.width = W; c.height = H; var cx = c.getContext('2d', { willReadFrequently: true }), img = null;
   function draw() { if (img) cover(cx, img, img.naturalWidth || img.width, img.naturalHeight || img.height, W, H, +$(zId).value, +$(xId).value, +$(yId).value); }
@@ -103,7 +98,6 @@ function still(fileId, cvId, zId, xId, yId, W, H) {
   return function () { if (!img) return null; draw(); return new Uint8Array(cx.getImageData(0, 0, W, H).data.buffer); };
 }
 var picPixels = still('pf', 'pc', 'pz', 'px', 'py', PIC[0], PIC[1]);
-var photoPixels = still('hf', 'hc', 'hz', 'hx', 'hy', PHOTO, PHOTO);
 
 // a clip: the frames as the cluster's 4:2:0 atlas (Y, then U and V side by side in half the rows; full-range BT.601)
 var vid = document.createElement('video'); vid.muted = true; vid.playsInline = true; vid.setAttribute('playsinline', ''); vid.preload = 'auto';
@@ -220,14 +214,12 @@ function getCatalog() {
 }
 $('catsend').onclick = getCatalog;
 $('psend').onclick = function () { var px = picPixels(); if (!px) return say('Pick a picture first', 'bad'); send('pic', px); };
-$('hsend').onclick = function () { var px = photoPixels(); if (!px) return say('Pick a photo first', 'bad'); send('photo', px); };
 $('vsend').onclick = function () { if (!vid.src || !vid.duration) return say('Pick a video first', 'bad'); busy(true);
   makeClip().then(function (c) { return send('clip', c.bytes, { frames: c.frames }); }); };
 
 if (!link) $('nolink').classList.remove('hide'); else {
   $('app').classList.remove('hide'); $('who').textContent = 'Linked to your car\'s ' + SIZES[TARGET].name + ' · ' + link.topic.slice(2, 8);
   if (TARGET === 'cluster') $('devcard').classList.remove('hide');
-  if (!SIZES[TARGET].photo) document.querySelector('.tabs button[data-t=photo]').classList.add('hide');
   if (TARGET !== 'cluster') { $('pt').textContent = 'A picture for the ' + SIZES[TARGET].name; $('vt').textContent = 'A video clip for the ' + SIZES[TARGET].name; }
 }
 Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.onclick = function () { send('clear', new Uint8Array(0), { what: b.dataset.rm }); }; });
