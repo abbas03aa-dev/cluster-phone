@@ -11,6 +11,7 @@ h1{font-size:22px;margin:4px 0 2px}h2{font-size:17px;margin:0 0 10px}.sub{color:
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:14px 0}
 .tabs{display:flex;gap:6px;margin:14px 0}.tabs button{flex:1;background:#151a24;color:var(--dim);border:1px solid var(--line);padding:10px 4px;border-radius:12px;font:inherit;font-weight:600}
 .tabs button.on{background:var(--blue);color:#06101c;border-color:var(--blue)}
+.seg{display:flex;gap:6px}.seg button{flex:1;background:#151a24;color:var(--dim);border:1px solid var(--line);padding:9px 4px;border-radius:10px;font:inherit;font-size:14px;font-weight:600}.seg button.on{background:#1d3550;color:var(--text);border-color:var(--blue)}
 input[type=file]{width:100%;color:var(--dim)}input[type=range]{width:100%}label{display:block;color:var(--dim);font-size:14px;margin:12px 0 2px}
 canvas{width:100%;border-radius:12px;background:#000;margin-top:10px;display:block}
 .go{width:100%;margin-top:14px;padding:13px;border:0;border-radius:12px;background:var(--blue);color:#06101c;font:inherit;font-weight:700}
@@ -27,6 +28,7 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 
 <div class="card" id="t-pic"><h2 id="pt">A picture for Showcase</h2>
 <input id="pf" type="file" accept="image/*"><canvas id="pc"></canvas>
+<label>Fit</label><div class="seg" id="pfit"><button data-fit="whole" class="on">Whole picture</button><button data-fit="fill">Fill (crop)</button></div>
 <label>Zoom</label><input id="pz" type="range" min="1" max="4" step="0.01" value="1">
 <div class="row"><div><label>Left / right</label><input id="px" type="range" min="-1" max="1" step="0.01" value="0"></div><div><label>Up / down</label><input id="py" type="range" min="-1" max="1" step="0.01" value="0"></div></div>
 <button class="go" id="psend">Send the picture</button><button class="go rm" data-rm="pic">Remove the picture from the car</button></div>
@@ -83,6 +85,19 @@ TARGET = link ? link.target : 'cluster'; PIC = SIZES[TARGET].pic; VID = SIZES[TA
 function say(t, cls) { var m = $('msg'); m.className = 'msg ' + (cls || ''); m.textContent = t; }
 function prog(v) { var p = $('prog'); if (v === null) { p.classList.add('hide'); return; } p.classList.remove('hide'); p.value = v; }
 function busy(on) { ['psend', 'vsend'].forEach(function (i) { $(i).disabled = on; }); Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.disabled = on; }); }
+// the whole picture, uncropped (zoom 1), its empty sides a soft blur of the picture itself, darkened (no ctx.filter: the
+// picture drawn tiny, then stretched back up, is blur enough and works in every phone browser)
+var blurC = document.createElement('canvas');
+function whole(cx, src, sw, sh, W, H, z, ox, oy) {
+  var s = Math.min(W / sw, H / sh) * z, w = sw * s, h = sh * s;
+  blurC.width = 24; blurC.height = Math.max(1, Math.round(24 * H / W));
+  var bx = blurC.getContext('2d'), cs = Math.max(blurC.width / sw, blurC.height / sh);
+  bx.drawImage(src, (blurC.width - sw * cs) / 2, (blurC.height - sh * cs) / 2, sw * cs, sh * cs);
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+  cx.drawImage(blurC, 0, 0, W, H); cx.fillStyle = 'rgba(0,0,0,0.55)'; cx.fillRect(0, 0, W, H);
+  var x = (W - w) / 2 - ox * Math.max(0, w - W) / 2, y = (H - h) / 2 - oy * Math.max(0, h - H) / 2;
+  cx.drawImage(src, 0, 0, sw, sh, x, y, w, h);
+}
 function cover(cx, src, sw, sh, W, H, z, ox, oy) { var s = Math.max(W / sw, H / sh) * z, w = W / s, h = H / s, x = (sw - w) / 2 * (1 + ox), y = (sh - h) / 2 * (1 + oy); cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H); cx.drawImage(src, x, y, w, h, 0, 0, W, H); }
 
 // tabs
@@ -93,12 +108,20 @@ Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function
 // a still picture (Showcase's)
 function still(fileId, cvId, zId, xId, yId, W, H) {
   var c = $(cvId); c.width = W; c.height = H; var cx = c.getContext('2d', { willReadFrequently: true }), img = null;
-  function draw() { if (img) cover(cx, img, img.naturalWidth || img.width, img.naturalHeight || img.height, W, H, +$(zId).value, +$(xId).value, +$(yId).value); }
+  function draw() { if (img) (FIT === 'fill' ? cover : whole)(cx, img, img.naturalWidth || img.width, img.naturalHeight || img.height, W, H, +$(zId).value, +$(xId).value, +$(yId).value); }
+  still.redraw = draw;
   $(fileId).onchange = function (e) { var f = e.target.files[0]; if (!f) return; var i = new Image(); i.onload = function () { img = i; draw(); }; i.src = URL.createObjectURL(f); };
   [zId, xId, yId].forEach(function (i) { $(i).oninput = draw; });
   return function () { if (!img) return null; draw(); return new Uint8Array(cx.getImageData(0, 0, W, H).data.buffer); };
 }
+var FIT = 'whole';
+try { FIT = localStorage.getItem('ccfit') === 'fill' ? 'fill' : 'whole'; } catch (e) { /* private mode */ }
 var picPixels = still('pf', 'pc', 'pz', 'px', 'py', PIC[0], PIC[1]);
+Array.prototype.forEach.call(document.querySelectorAll('#pfit button'), function (b) {
+  b.classList.toggle('on', b.getAttribute('data-fit') === FIT);
+  b.onclick = function () { FIT = b.getAttribute('data-fit'); try { localStorage.setItem('ccfit', FIT); } catch (e) { /* private mode */ }
+    Array.prototype.forEach.call(document.querySelectorAll('#pfit button'), function (o) { o.classList.toggle('on', o === b); }); if (still.redraw) still.redraw(); };
+});
 
 // a clip: the frames as the cluster's 4:2:0 atlas (Y, then U and V side by side in half the rows; full-range BT.601)
 var vid = document.createElement('video'); vid.muted = true; vid.playsInline = true; vid.setAttribute('playsinline', ''); vid.preload = 'auto';
