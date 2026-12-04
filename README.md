@@ -1,6 +1,6 @@
 # cluster-phone
 
-The phone page for [Custom Clusters](https://github.com/abbas03aa-dev/mgu-custom-clusters) on a BMW with iDrive 7: scan the QR code the car shows (the app's Phone tab, or the Showcase / Photo Dash theme's empty window) and send a picture or a short video clip to the Showcase theme, or a photo to Photo Dash.
+The phone page for [Custom Clusters](https://github.com/abbas03aa-dev/mgu-custom-clusters) on a BMW with iDrive 7: scan the QR code the car shows (the app's Phone tab, or the Showcase / Photo Dash theme's empty window) and send a picture or a short video clip to the Showcase theme (cluster), the Showcase HUD layout or the Showcase centre-screen design, or a photo to Photo Dash, and remove them again.
 
 Served by GitHub Pages at <https://abbas03aa-dev.github.io/cluster-phone/>. One static file, `index.html`, with no server of its own:
 

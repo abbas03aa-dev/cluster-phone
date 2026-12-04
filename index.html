@@ -14,33 +14,34 @@ h1{font-size:22px;margin:4px 0 2px}h2{font-size:17px;margin:0 0 10px}.sub{color:
 input[type=file]{width:100%;color:var(--dim)}input[type=range]{width:100%}label{display:block;color:var(--dim);font-size:14px;margin:12px 0 2px}
 canvas{width:100%;border-radius:12px;background:#000;margin-top:10px;display:block}
 .go{width:100%;margin-top:14px;padding:13px;border:0;border-radius:12px;background:var(--blue);color:#06101c;font:inherit;font-weight:700}
-.go:disabled{opacity:.45}.row{display:flex;gap:10px}.row>div{flex:1}
+.go:disabled{opacity:.45}.rm{background:#2a1416;color:#ff9d90;border:1px solid #4a2226}.row{display:flex;gap:10px}.row>div{flex:1}
 progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min-height:1.4em;margin-top:8px;font-size:15px}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.hide{display:none}.dim{color:var(--dim);font-size:13px}
 </style></head><body>
 <h1>Send to your cluster</h1>
 <div class="sub" id="who">Custom Clusters</div>
+<div class="tabs hide" id="targets"></div>
 <div id="nolink" class="card hide"><h2>Scan the code in the car first</h2><div class="dim">Open Custom Clusters on the car's centre screen, Phone tab, and scan its QR code with your phone's camera. (Or add the Showcase or Photo Dash theme: the code shows on the cluster.)</div></div>
 <div id="app" class="hide">
 <div class="tabs"><button data-t="pic" class="on">Picture</button><button data-t="clip">Video</button><button data-t="photo">Photo Dash</button></div>
 
-<div class="card" id="t-pic"><h2>A picture for Showcase</h2>
+<div class="card" id="t-pic"><h2 id="pt">A picture for Showcase</h2>
 <input id="pf" type="file" accept="image/*"><canvas id="pc"></canvas>
 <label>Zoom</label><input id="pz" type="range" min="1" max="4" step="0.01" value="1">
 <div class="row"><div><label>Left / right</label><input id="px" type="range" min="-1" max="1" step="0.01" value="0"></div><div><label>Up / down</label><input id="py" type="range" min="-1" max="1" step="0.01" value="0"></div></div>
-<button class="go" id="psend">Send the picture</button></div>
+<button class="go" id="psend">Send the picture</button><button class="go rm" data-rm="pic">Remove the picture from the car</button></div>
 
-<div class="card hide" id="t-clip"><h2>A video clip for Showcase</h2><div class="dim">Up to 10 seconds. It plays on the cluster only while the car is in Park.</div>
+<div class="card hide" id="t-clip"><h2 id="vt">A video clip for Showcase</h2><div class="dim">Up to 10 seconds. It plays on the cluster only while the car is in Park.</div>
 <input id="vf" type="file" accept="video/*"><canvas id="vc"></canvas>
 <label>Start at <span id="vst">0.0</span> s</label><input id="vs" type="range" min="0" max="0" step="0.1" value="0">
 <label>Length <span id="vlt">10</span> s</label><input id="vl" type="range" min="1" max="10" step="0.5" value="10">
-<button class="go" id="vsend">Make the clip and send it</button></div>
+<button class="go" id="vsend">Make the clip and send it</button><button class="go rm" data-rm="clip">Remove the clip from the car</button></div>
 
 <div class="card hide" id="t-photo"><h2>A photo for Photo Dash</h2>
 <input id="hf" type="file" accept="image/*"><canvas id="hc"></canvas>
 <label>Zoom</label><input id="hz" type="range" min="1" max="4" step="0.01" value="1">
 <div class="row"><div><label>Left / right</label><input id="hx" type="range" min="-1" max="1" step="0.01" value="0"></div><div><label>Up / down</label><input id="hy" type="range" min="-1" max="1" step="0.01" value="0"></div></div>
-<button class="go" id="hsend">Send the photo</button></div>
+<button class="go" id="hsend">Send the photo</button><button class="go rm" data-rm="photo">Remove the photo from the car</button></div>
 
 <div class="card"><progress id="prog" max="1" value="0" class="hide"></progress><div id="msg" class="msg dim">The car must be online and parked.</div></div>
 <div class="dim">Sent end to end encrypted through the public relay ntfy.sh, with a key only your car and its QR code have. Nothing is kept on this page's server.</div>
@@ -49,21 +50,41 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 'use strict';
 // keep in step with the car: shared/relay.js and shared/showcase.js in Custom Clusters
 var RELAY = 'https://ntfy.sh', AAD = new TextEncoder().encode('cc-relay/1');
-var PIC = [896, 504], VID = [640, 360], FPS = 12, MAXS = 10, PHOTO = 380, PART = 12 * 1024 * 1024;
+var SIZES = { cluster: { pic: [896, 504], vid: [640, 360], name: 'cluster', photo: true }, hud: { pic: [320, 180], vid: [320, 180], name: 'HUD' }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen' } };
+var FPS = 12, MAXS = 10, PHOTO = 380, PART = 12 * 1024 * 1024, PIC, VID, TARGET;
 var $ = function (i) { return document.getElementById(i); };
 var link = null;
 function b64u(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
-function readLink() {
-  var h = location.hash.replace(/^#/, ''), p = h.split('.');
-  if (p.length === 3 && p[0] === '1' && /^cc[0-9a-f]{24}$/.test(p[1])) { try { localStorage.setItem('cclink', h); } catch (e) {} history.replaceState(null, '', location.pathname); }
-  else { try { h = localStorage.getItem('cclink') || ''; } catch (e) { h = ''; } p = h.split('.'); }
-  if (p.length !== 3 || !/^cc[0-9a-f]{24}$/.test(p[1])) return null;
+// the links this phone has scanned, one per screen (cluster, HUD, centre screen): '1.<topic>.<key>[.<target>]'
+function links() { try { return JSON.parse(localStorage.getItem('cclinks') || '{}'); } catch (e) { return {}; } }
+function parse(h) {
+  var p = (h || '').split('.');
+  if (p.length < 3 || p.length > 4 || p[0] !== '1' || !/^cc[0-9a-f]{24}$/.test(p[1])) return null;
+  var t = p[3] || 'cluster'; if (!SIZES[t]) return null;
   var k = b64u(p[2]); if (k.length !== 32) return null;
-  return { topic: p[1], raw: k };
+  return { topic: p[1], raw: k, target: t };
 }
+function readLink() {
+  var all = links(), h = location.hash.replace(/^#/, ''), l = parse(h), cur = null;
+  try { var old = localStorage.getItem('cclink'); if (old && parse(old)) { all[parse(old).target] = old; localStorage.removeItem('cclink'); } } catch (e) {}
+  if (l) { all[l.target] = h; cur = l.target; history.replaceState(null, '', location.pathname); }
+  else { try { cur = localStorage.getItem('cctarget'); } catch (e) {} }
+  if (!cur || !all[cur]) cur = Object.keys(all)[0];
+  try { localStorage.setItem('cclinks', JSON.stringify(all)); if (cur) localStorage.setItem('cctarget', cur); } catch (e) {}
+  // a chip for each screen this phone is linked to
+  var names = Object.keys(all);
+  if (names.length > 1) {
+    var box = $('targets'); box.classList.remove('hide');
+    ['cluster', 'hud', 'screen'].forEach(function (t) { if (!all[t]) return; var b = document.createElement('button'); b.textContent = t === 'cluster' ? 'Cluster' : t === 'hud' ? 'HUD' : 'Centre screen';
+      if (t === cur) b.className = 'on'; b.onclick = function () { try { localStorage.setItem('cctarget', t); } catch (e) {} location.reload(); }; box.appendChild(b); });
+  }
+  return cur ? parse(all[cur]) : null;
+}
+link = readLink();
+TARGET = link ? link.target : 'cluster'; PIC = SIZES[TARGET].pic; VID = SIZES[TARGET].vid;
 function say(t, cls) { var m = $('msg'); m.className = 'msg ' + (cls || ''); m.textContent = t; }
 function prog(v) { var p = $('prog'); if (v === null) { p.classList.add('hide'); return; } p.classList.remove('hide'); p.value = v; }
-function busy(on) { ['psend', 'vsend', 'hsend'].forEach(function (i) { $(i).disabled = on; }); }
+function busy(on) { ['psend', 'vsend', 'hsend'].forEach(function (i) { $(i).disabled = on; }); Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.disabled = on; }); }
 function cover(cx, src, sw, sh, W, H, z, ox, oy) { var s = Math.max(W / sw, H / sh) * z, w = W / s, h = H / s, x = (sw - w) / 2 * (1 + ox), y = (sh - h) / 2 * (1 + oy); cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H); cx.drawImage(src, x, y, w, h, 0, 0, W, H); }
 
 // tabs
@@ -171,7 +192,7 @@ function send(kind, bytes, extra) {
       }
       return one();
     }).then(function () { say('Sent. Waiting for the car...', 'dim'); prog(0.95); return waitDone(key, id, since); });
-  }).then(function () { prog(1); say(kind === 'clip' ? 'Done: the clip plays on the cluster in Park.' : 'Done: it is on the cluster.', 'ok'); },
+  }).then(function () { prog(1); var where = SIZES[TARGET].name; say(kind === 'clear' ? 'Removed from the ' + where + '.' : kind === 'clip' ? 'Done: the clip plays on the ' + where + ' in Park.' : 'Done: it is on the ' + where + '.', 'ok'); },
     function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); });
 }
 $('psend').onclick = function () { var px = picPixels(); if (!px) return say('Pick a picture first', 'bad'); send('pic', px); };
@@ -179,8 +200,12 @@ $('hsend').onclick = function () { var px = photoPixels(); if (!px) return say('
 $('vsend').onclick = function () { if (!vid.src || !vid.duration) return say('Pick a video first', 'bad'); busy(true);
   makeClip().then(function (c) { return send('clip', c.bytes, { frames: c.frames }); }); };
 
-link = readLink();
-if (!link) $('nolink').classList.remove('hide'); else { $('app').classList.remove('hide'); $('who').textContent = 'Linked to your car · ' + link.topic.slice(2, 8); }
+if (!link) $('nolink').classList.remove('hide'); else {
+  $('app').classList.remove('hide'); $('who').textContent = 'Linked to your car\'s ' + SIZES[TARGET].name + ' · ' + link.topic.slice(2, 8);
+  if (!SIZES[TARGET].photo) document.querySelector('.tabs button[data-t=photo]').classList.add('hide');
+  if (TARGET !== 'cluster') { $('pt').textContent = 'A picture for the ' + SIZES[TARGET].name; $('vt').textContent = 'A video clip for the ' + SIZES[TARGET].name; }
+}
+Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.onclick = function () { send('clear', new Uint8Array(0), { what: b.dataset.rm }); }; });
 if (!window.crypto || !crypto.subtle) { say('This browser can not encrypt: open the page in Safari or Chrome', 'bad'); busy(true); }
 </script>
 </body></html>
