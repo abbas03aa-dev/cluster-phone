@@ -50,7 +50,7 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 'use strict';
 // keep in step with the car: shared/relay.js and shared/showcase.js in Custom Clusters
 var RELAY = 'https://ntfy.sh', AAD = new TextEncoder().encode('cc-relay/1');
-var SIZES = { cluster: { pic: [896, 504], vid: [640, 360], name: 'cluster', photo: true }, hud: { pic: [320, 180], vid: [320, 180], name: 'HUD' }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen' } };
+var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster', photo: true }, hud: { pic: [320, 180], vid: [320, 180], name: 'HUD' }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen' } };
 var FPS = 12, MAXS = 10, PHOTO = 380, PART = 12 * 1024 * 1024, PIC, VID, TARGET;
 var $ = function (i) { return document.getElementById(i); };
 var link = null;
