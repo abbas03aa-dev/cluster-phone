@@ -39,9 +39,9 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <label>Length <span id="vlt">10</span> s</label><input id="vl" type="range" min="1" max="10" step="0.5" value="10">
 <button class="go" id="vsend">Make the clip and send it</button><button class="go rm" data-rm="clip">Remove the clip from the car</button></div>
 
-<div class="card hide" id="devcard"><h2>For the developer</h2><p class="dim">Downloads the car's signal list (someip-interfaces.json), to find signals such as the BC stalk button. The car must be on and online. It needs the developer code: on the car, Custom Clusters, Phone tab, tap "Developer code".</p>
+<div class="card hide" id="devcard"><h2>For the developer</h2><p class="dim" id="devtext">Downloads what the car has: its signal list, or what an app recorded. The car must be on and online. It needs the developer code, on the car's screen (tap "Developer code").</p>
 <input id="devcode" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Developer code (6 digits)" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0d1118;color:inherit;font:inherit;font-size:20px;letter-spacing:4px;margin:8px 0">
-<button class="go" id="catsend">Download the car's signal list</button></div>
+<div id="devbtns"></div></div>
 
 <div class="card"><progress id="prog" max="1" value="0" class="hide"></progress><div id="msg" class="msg dim">The car must be online and parked.</div></div>
 <div class="dim">Sent end to end encrypted through the public relay ntfy.sh, with a key only your car and its QR code have. Nothing is kept on this page's server.</div>
@@ -50,7 +50,11 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 'use strict';
 // keep in step with the car: shared/relay.js and shared/showcase.js in Custom Clusters
 var RELAY = 'https://ntfy.sh', AAD = new TextEncoder().encode('cc-relay/1');
-var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster' }, hud: { pic: [320, 180], vid: [320, 180], name: 'HUD' }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen' } };
+var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster', files: [['catalog', 'Download the car\'s signal list', 'someip-interfaces.json']] },
+  hud: { pic: [320, 180], vid: [320, 180], name: 'HUD' }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen' },
+  // apps that take no pictures: only their developer card (what the car recorded, with the developer code)
+  live: { name: 'Live View', data: true, files: [['probe', 'Download the sensor check', 'live-view-sensor-check.json']] },
+  track: { name: 'Track', data: true, files: [['probe', 'Download the sensor check', 'track-sensor-check.json'], ['laps', 'Download your laps', 'track-laps.json']] } };
 var FPS = 12, MAXS = 10, PART = 12 * 1024 * 1024, PIC, VID, TARGET;
 var $ = function (i) { return document.getElementById(i); };
 var link = null;
@@ -81,7 +85,7 @@ function readLink() {
   return cur ? parse(all[cur]) : null;
 }
 link = readLink();
-TARGET = link ? link.target : 'cluster'; PIC = SIZES[TARGET].pic; VID = SIZES[TARGET].vid;
+TARGET = link ? link.target : 'cluster'; PIC = SIZES[TARGET].pic || [16, 16]; VID = SIZES[TARGET].vid || [16, 16];
 function say(t, cls) { var m = $('msg'); m.className = 'msg ' + (cls || ''); m.textContent = t; }
 function prog(v) { var p = $('prog'); if (v === null) { p.classList.add('hide'); return; } p.classList.remove('hide'); p.value = v; }
 function busy(on) { ['psend', 'vsend'].forEach(function (i) { $(i).disabled = on; }); Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.disabled = on; }); }
@@ -215,12 +219,12 @@ function send(kind, bytes, extra) {
   }).then(function () { prog(1); var where = SIZES[TARGET].name; say(kind === 'clear' ? 'Removed from the ' + where + '.' : kind === 'clip' ? 'Done: the clip plays on the ' + where + ' in Park.' : 'Done: it is on the ' + where + '.', 'ok'); },
     function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); });
 }
-function getCatalog() {
+function getCatalog(file, saveAs, btn) {
   var code = ($('devcode').value || '').replace(/\D/g, '');
   if (code.length !== 6) { say('Type the 6-digit developer code from the car first', 'bad'); return; }
-  busy(true); $('catsend').disabled = true; var since = Math.floor(Date.now() / 1000) - 5, id = Math.random().toString(36).slice(2, 10), key;
+  busy(true); btn.disabled = true; var since = Math.floor(Date.now() / 1000) - 5, id = Math.random().toString(36).slice(2, 10), key;
   crypto.subtle.importKey('raw', link.raw, 'AES-GCM', false, ['encrypt', 'decrypt']).then(function (k) { key = k;
-    var head = new TextEncoder().encode(JSON.stringify({ v: 1, id: id, kind: 'catalog', part: 0, parts: 1, total: 0, z: 0, code: code }));
+    var head = new TextEncoder().encode(JSON.stringify({ v: 1, id: id, kind: 'catalog', file: file, part: 0, parts: 1, total: 0, z: 0, code: code }));
     var plain = new Uint8Array(4 + head.length); new DataView(plain.buffer).setUint32(0, head.length, true); plain.set(head, 4);
     return seal(key, plain);
   }).then(function (blob) { say('Asking the car...', 'dim'); prog(0.2); return put(blob); })
@@ -234,19 +238,27 @@ function getCatalog() {
   .then(function (ab) { var b = new Uint8Array(ab);
     return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: AAD, tagLength: 128 }, key, b.slice(12)).then(null, function () { throw new Error('It did not open with this link\'s key'); }); })
   .then(function (z) { var ds = new DecompressionStream('deflate'), w = ds.writable.getWriter(); w.write(new Uint8Array(z)); w.close(); return new Response(ds.readable).blob(); })
-  .then(function (blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([blob], { type: 'application/json' })); a.download = 'someip-interfaces.json'; document.body.appendChild(a); a.click();
-    prog(1); say('Saved someip-interfaces.json (' + Math.round(blob.size / 1024) + ' KB). Send it to Claude.', 'ok'); },
-    function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); $('catsend').disabled = false; });
+  .then(function (blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([blob], { type: 'application/json' })); a.download = saveAs; document.body.appendChild(a); a.click();
+    prog(1); say('Saved ' + saveAs + ' (' + Math.round(blob.size / 1024) + ' KB). Send it to Claude.', 'ok'); },
+    function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); btn.disabled = false; });
 }
-$('catsend').onclick = getCatalog;
+(SIZES[TARGET] && SIZES[TARGET].files || []).forEach(function (f) {
+  var b = document.createElement('button'); b.className = 'go'; b.textContent = f[1];
+  b.onclick = function () { getCatalog(f[0], f[2], b); }; $('devbtns').appendChild(b);
+});
 $('psend').onclick = function () { var px = picPixels(); if (!px) return say('Pick a picture first', 'bad'); send('pic', px); };
 $('vsend').onclick = function () { if (!vid.src || !vid.duration) return say('Pick a video first', 'bad'); busy(true);
   makeClip().then(function (c) { return send('clip', c.bytes, { frames: c.frames }); }); };
 
 if (!link) $('nolink').classList.remove('hide'); else {
   $('app').classList.remove('hide'); $('who').textContent = 'Linked to your car\'s ' + SIZES[TARGET].name + ' · ' + link.topic.slice(2, 8);
-  if (TARGET === 'cluster') $('devcard').classList.remove('hide');
-  if (TARGET !== 'cluster') { $('pt').textContent = 'A picture for the ' + SIZES[TARGET].name; $('vt').textContent = 'A video clip for the ' + SIZES[TARGET].name; }
+  if (SIZES[TARGET].files) $('devcard').classList.remove('hide');
+  if (SIZES[TARGET].data) {   // no pictures for this app: only the developer card
+    ['t-pic', 't-clip'].forEach(function (i) { $(i).classList.add('hide'); });
+    Array.prototype.forEach.call(document.querySelectorAll('#app > .tabs'), function (t) { t.classList.add('hide'); });
+    $('msg').textContent = 'The car must be on and online.';
+  }
+  if (TARGET !== 'cluster' && !SIZES[TARGET].data) { $('pt').textContent = 'A picture for the ' + SIZES[TARGET].name; $('vt').textContent = 'A video clip for the ' + SIZES[TARGET].name; }
 }
 Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.onclick = function () { send('clear', new Uint8Array(0), { what: b.dataset.rm }); }; });
 if (!window.crypto || !crypto.subtle) { say('This browser can not encrypt: open the page in Safari or Chrome', 'bad'); busy(true); }
